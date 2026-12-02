@@ -7,12 +7,12 @@ dependencies {
     api project(':tsubakuro-session')
 
     testImplementation(testFixtures(project(':tsubakuro-session')))
-    api 'com.google.protobuf:protobuf-java:3.25.8'
+    api 'com.google.protobuf:protobuf-java:3.25.9'
 }
 
 protobuf {
     protoc {
-        artifact = 'com.google.protobuf:protoc:3.25.8'
+        artifact = 'com.google.protobuf:protoc:3.25.9'
     }
 }
 
