@@ -316,7 +316,7 @@ class HandshakeTest {
             JsonToken token;
             while ((token = parser.nextToken()) != null) {
                 if (token == JsonToken.FIELD_NAME) {
-                    String name = parser.getCurrentName();
+                    String name = parser.currentName();
                     token = parser.nextToken();
                     if ("user".equals(name)) {
                         assertEquals(parser.getText(), user);
