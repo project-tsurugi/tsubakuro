@@ -4,7 +4,7 @@ plugins {
 }
 
 dependencies {
-    api 'com.google.protobuf:protobuf-java:3.25.8'
+    api 'com.google.protobuf:protobuf-java:3.25.9'
 }
 
 sourceSets {
@@ -19,7 +19,7 @@ protobuf {
     // Configure the protoc executable
     protoc {
         // Download from repositories
-        artifact = 'com.google.protobuf:protoc:3.25.8'
+        artifact = 'com.google.protobuf:protoc:3.25.9'
     }
 }
 

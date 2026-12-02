@@ -4,8 +4,8 @@ plugins {
     id 'com.google.protobuf' version '0.9.5'
 }
 
-def grpcVersion = '1.81.0'
-def protobufVersion = '3.25.8'
+def grpcVersion = '1.86.0'
+def protobufVersion = '3.25.9'
 def protocVersion = protobufVersion
 
 dependencies {
