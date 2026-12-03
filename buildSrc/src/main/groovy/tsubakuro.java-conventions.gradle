@@ -48,6 +48,10 @@ checkstyle {
 }
 checkstyleMain.exclude '**/proto/*.java'
 
+spotbugs {
+    toolVersion = '4.8.3'
+}
+
 spotbugsMain {
     onlyAnalyze = [ 'com.tsurugidb.tsubakuro.-' ]
     reports {
