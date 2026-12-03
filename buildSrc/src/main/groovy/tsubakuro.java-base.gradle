@@ -32,9 +32,9 @@ ext {
 
 tasks.withType(JavaCompile) { task ->
     options.release = 11
-    task.options.encoding 'UTF-8'
+    task.options.encoding = 'UTF-8'
 }
 
 tasks.withType(Javadoc) { task ->
-    task.options.encoding 'UTF-8'
+    task.options.encoding = 'UTF-8'
 }

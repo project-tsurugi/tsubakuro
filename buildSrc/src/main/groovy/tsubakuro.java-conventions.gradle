@@ -40,12 +40,17 @@ dependencies {
 }
 
 checkstyle {
+    toolVersion = '9.3'
     configFile = rootProject.file('buildSrc/src/main/resources/checkstyle.xml')
     if ('strict' == findProperty('checkMode')) {
         maxWarnings = 0
     }
 }
 checkstyleMain.exclude '**/proto/*.java'
+
+spotbugs {
+    toolVersion = '4.8.3'
+}
 
 spotbugsMain {
     onlyAnalyze = [ 'com.tsurugidb.tsubakuro.-' ]
@@ -85,7 +90,7 @@ jar {
 }
 
 task writeVersion(type: WriteProperties) {
-    description 'generate version file to META-INF/tsurugidb/{project.name}.properties'
+    description = 'generate version file to META-INF/tsurugidb/{project.name}.properties'
     inputs.property('Build-Revision', buildRevision)
     destinationFile = file("${project.buildDir}/generated/version/META-INF/tsurugidb/${project.name}.properties")
     properties (
@@ -104,9 +109,9 @@ tasks.named('test') {
     useJUnitPlatform()
 
     testLogging {
-        showStandardStreams true
+        showStandardStreams = true
         events 'started', 'skipped', 'passed', 'failed'
-        exceptionFormat 'full'
+        exceptionFormat = 'full'
     }
 }
 
@@ -128,16 +133,16 @@ tasks.register('dbtest', Test) {
     systemProperty 'org.slf4j.simpleLogger.levelInBrackets', 'true'
 
     testLogging {
-        showStandardStreams true
+        showStandardStreams = true
         events 'started', 'skipped', 'passed', 'failed'
-        exceptionFormat 'full'
+        exceptionFormat = 'full'
     }
 }
 
 license {
     def confDir = 'buildSrc/src/main/resources'
-    header rootProject.file("$confDir/source-header.txt")
+    header = rootProject.file("$confDir/source-header.txt")
     mapping('java', 'SLASHSTAR_STYLE')
     include('**/*.java')
-    ignoreFailures true
+    ignoreFailures = true
 }
