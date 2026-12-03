@@ -2,6 +2,12 @@ plugins {
     id 'tsubakuro.java-conventions'
 }
 
+interface InjectedExecOps {
+    @javax.inject.Inject
+    org.gradle.process.ExecOperations getExecOps()
+}
+def execOps = project.objects.newInstance(InjectedExecOps).execOps
+
 def nativeRootDir = "$project.projectDir/src/main/native"
 def nativeBuildDir = "$project.buildDir/cmake/main"
 def nativeIncludeDir = "${nativeRootDir}/include"
@@ -26,7 +32,7 @@ task cmakeConfigure {
     .withPropertyName('nativeBuildDir')
 
     doLast {
-        exec {
+        execOps.exec {
             mkdir "$nativeBuildDir"
             workingDir "$nativeBuildDir"
             commandLine [
@@ -51,7 +57,7 @@ task cmakeTestConfigure {
     .withPropertyName('nativeTestBuildDir')
 
     doLast {
-        exec {
+        execOps.exec {
             mkdir "$nativeTestBuildDir"
             workingDir "$nativeTestBuildDir"
             commandLine "cmake", "$nativeTestRootDir"
@@ -72,7 +78,7 @@ task cmakeBuild {
     .withPropertyName('nativeBuildDir')
 
     doLast {
-        exec {
+        execOps.exec {
             mkdir "$nativeBuildDir"
             workingDir "$nativeBuildDir"
             commandLine "cmake", "--build", ".", "--", "-j"
@@ -90,7 +96,7 @@ task nativeLib {
     .withPropertyName('nativeLibFile')
 
     doLast {
-        exec {
+        execOps.exec {
             mkdir "$nativeBuildDir"
             workingDir "$nativeBuildDir"
             commandLine "cmake", "--install", "."
@@ -110,7 +116,7 @@ task cmakeTestBuild {
     .withPropertyName('nativeTestBuildDir')
 
     doLast {
-        exec {
+        execOps.exec {
             mkdir "$nativeTestBuildDir"
             workingDir "$nativeTestBuildDir"
             commandLine "cmake", "--build", ".", "--", "-j"

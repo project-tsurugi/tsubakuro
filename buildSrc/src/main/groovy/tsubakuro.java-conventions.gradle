@@ -40,6 +40,7 @@ dependencies {
 }
 
 checkstyle {
+    toolVersion = '9.3'
     configFile = rootProject.file('buildSrc/src/main/resources/checkstyle.xml')
     if ('strict' == findProperty('checkMode')) {
         maxWarnings = 0
