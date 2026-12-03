@@ -16,7 +16,8 @@ def nativeTestRootDir = "$project.projectDir/src/test/native"
 def nativeTestBuildDir = "$project.buildDir/cmake/test"
 def nativeTestIncludeDir = "${nativeTestRootDir}/include"
 
-def nativeLibDir = "$project.buildDir/native/lib"
+def nativeInstallDir = "$project.buildDir/native"
+def nativeLibDir = "${nativeInstallDir}/lib"
 def nativeLibVersion = System.getenv("GITHUB_SHA") ?: ""
 
 task cmakeConfigure {
@@ -32,14 +33,14 @@ task cmakeConfigure {
     .withPropertyName('nativeBuildDir')
 
     doLast {
+        new File("$nativeBuildDir").mkdirs()
         execOps.exec {
-            mkdir "$nativeBuildDir"
             workingDir "$nativeBuildDir"
             commandLine [
                 "cmake",
                 "$nativeRootDir",
                 "-DCMAKE_BUILD_TYPE=${System.getProperty('CMAKE_BUILD_TYPE', 'RelWithDebInfo')}",
-                "-DCMAKE_INSTALL_PREFIX=$project.buildDir/native",
+                "-DCMAKE_INSTALL_PREFIX=$nativeInstallDir",
                 "-DTSUBAKURO_LIBRARY_VERSION=$nativeLibVersion",
             ]
         }
@@ -57,8 +58,8 @@ task cmakeTestConfigure {
     .withPropertyName('nativeTestBuildDir')
 
     doLast {
+        new File("$nativeTestBuildDir").mkdirs()
         execOps.exec {
-            mkdir "$nativeTestBuildDir"
             workingDir "$nativeTestBuildDir"
             commandLine "cmake", "$nativeTestRootDir"
         }
@@ -78,8 +79,8 @@ task cmakeBuild {
     .withPropertyName('nativeBuildDir')
 
     doLast {
+        new File("$nativeBuildDir").mkdirs()
         execOps.exec {
-            mkdir "$nativeBuildDir"
             workingDir "$nativeBuildDir"
             commandLine "cmake", "--build", ".", "--", "-j"
         }
@@ -96,8 +97,8 @@ task nativeLib {
     .withPropertyName('nativeLibFile')
 
     doLast {
+        new File("$nativeBuildDir").mkdirs()
         execOps.exec {
-            mkdir "$nativeBuildDir"
             workingDir "$nativeBuildDir"
             commandLine "cmake", "--install", "."
         }
@@ -116,8 +117,8 @@ task cmakeTestBuild {
     .withPropertyName('nativeTestBuildDir')
 
     doLast {
+        new File("$nativeTestBuildDir").mkdirs()
         execOps.exec {
-            mkdir "$nativeTestBuildDir"
             workingDir "$nativeTestBuildDir"
             commandLine "cmake", "--build", ".", "--", "-j"
         }
