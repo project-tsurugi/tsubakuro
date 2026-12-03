@@ -12,10 +12,9 @@ java {
 }
 
 task showToolchainJavaHome {
+    var home = javaToolchains.compilerFor(java.toolchain).map { it.metadata.installationPath.asFile }
     doLast {
-        var jdk = javaToolchains.compilerFor(java.toolchain).get()
-        var home = jdk.metadata.installationPath.asFile
-        println(home)
+        println(home.get())
     }
 }
 
