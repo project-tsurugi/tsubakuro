@@ -12,9 +12,10 @@ dependencies {
 
 import com.vanniktech.maven.publish.JavaLibrary
 import com.vanniktech.maven.publish.JavadocJar
+import com.vanniktech.maven.publish.SourcesJar
 
 mavenPublishing {
-    configure(new JavaLibrary(new JavadocJar.None(), true))
+    configure(new JavaLibrary(new JavadocJar.None(), new SourcesJar.Sources()))
     publishToMavenCentral()
 
     if (isReleaseVersion && isSignEnabled) {
