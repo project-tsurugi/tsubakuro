@@ -218,13 +218,14 @@ public final class StreamLink extends Link {
     }
 
     private int closeTimeoutMillis() {
-        if (closeTimeout == 0) {
+        long closeTimeoutValue = closeTimeout.longValue();
+        if (closeTimeoutValue == 0) {
             return 0;
         }
-        if (closeTimeUnit.toMillis(closeTimeout) > Integer.MAX_VALUE) {
+        if (closeTimeUnit.toMillis(closeTimeoutValue) > Integer.MAX_VALUE) {
             return Integer.MAX_VALUE;
          }
-         return (int) closeTimeUnit.toMillis(closeTimeout);
+         return (int) closeTimeUnit.toMillis(closeTimeoutValue);
     }
 
     private void closeBoxes(boolean intentionalClose) throws IOException {

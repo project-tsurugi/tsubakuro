@@ -32,6 +32,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.slf4j.Logger;
@@ -137,7 +138,7 @@ public class ChannelResponse implements Response {
      */
     public static final int CANCEL_STATUS_CANCEL_BEFORE_REQUEST_SEND = -9;
 
-    private long cancelThreadId = 0;
+    private final AtomicLong cancelThreadId = new AtomicLong(0L);
 
     private final AtomicReference<ByteBuffer> main = new AtomicReference<>();
     private final AtomicReference<SqlResponse.ExecuteQuery> metadata = new AtomicReference<>();
@@ -401,10 +402,10 @@ public class ChannelResponse implements Response {
             if (expected >= 0) {
                 if (cancelStatus.compareAndSet(expected, CANCEL_STATUS_CANCEL_SENDING)) {
                     try {
-                        cancelThreadId = Thread.currentThread().getId();
+                        cancelThreadId.set(Thread.currentThread().getId());
                         link.sendInternal(expected, CancelMessage.header(link.sessionId), CancelMessage.payload(), this);
                     } finally {
-                        cancelThreadId = 0;
+                        cancelThreadId.set(0);
                         cancelStatus.set(CANCEL_STATUS_CANCEL_SENT);
                     }
                     return;
@@ -447,7 +448,7 @@ public class ChannelResponse implements Response {
     }
 
     private void responseArrive(boolean received) {
-        if (cancelThreadId == Thread.currentThread().getId()) {
+        if (cancelThreadId.longValue() == Thread.currentThread().getId()) {
             return;
         }
         while (true) {

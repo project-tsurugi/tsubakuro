@@ -18,6 +18,7 @@ package com.tsurugidb.tsubakuro.channel.stream.sql;
 import java.io.IOException;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
@@ -36,7 +37,7 @@ public class ResultSetBox {
     private Condition availableCondition = lock.newCondition();
     private Lock[] slotLock = new ReentrantLock[SIZE];
     private Condition[] slotCondition = new Condition[SIZE];
-    private boolean intentionalClose = false;
+    private final AtomicBoolean intentionalClose = new AtomicBoolean(false);
 
     /**
      * Creates a new ResultSetBox.
@@ -171,7 +172,7 @@ public class ResultSetBox {
      * @param ic whether the close is intentional
      */
     public void doClose(boolean ic) {
-        intentionalClose = ic;
+        intentionalClose.set(ic);
         close();
     }
 
@@ -181,7 +182,7 @@ public class ResultSetBox {
     public void close() {
         for (ResultSetWireImpl e : boxes) {
             if (e != null) {
-                if (intentionalClose) {
+                if (intentionalClose.get()) {
                     e.endOfRecords(new IOException("The wire has been closed before closing this resultSet"));
                 } else {
                     e.endOfRecords(new IOException(e.linkLostMessage()));

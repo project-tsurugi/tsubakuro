@@ -17,6 +17,7 @@ package com.tsurugidb.tsubakuro.diagnostic;
 
 import java.lang.management.ManagementFactory;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 import javax.management.InstanceAlreadyExistsException;
 import javax.management.MBeanRegistrationException;
@@ -33,16 +34,17 @@ import com.tsurugidb.tsubakuro.diagnostic.common.SessionInfo;
 public final class JMXAgent {
     private static MBeanServer mbs;
     private static ObjectName name;
-    private static SessionInfo mbean;
+    private static AtomicReference<SessionInfo> mbean = new AtomicReference<>();
 
-    private static AtomicBoolean created = new AtomicBoolean();
+    private static AtomicBoolean creating = new AtomicBoolean();
 
     private static void setUp() {
         try {
             mbs = ManagementFactory.getPlatformMBeanServer();
             name = new ObjectName("com.tsurugidb.tsubakuro.diagnostic.common:type=SessionInfo");
-            mbean = new SessionInfo();
-            mbs.registerMBean(mbean, name);
+            var mb = new SessionInfo();
+            mbs.registerMBean(mb, name);
+            mbean.set(mb);
         } catch (MalformedObjectNameException e) {
             e.printStackTrace();
         } catch (NotCompliantMBeanException e) {
@@ -58,11 +60,13 @@ public final class JMXAgent {
      * Gets the SessionInfo MBean instance, initializing it if necessary.
      * @return the SessionInfo MBean instance
      */
-    public static synchronized SessionInfo sessionInfo() {
-        if (!created.getAndSet(true)) {
-            setUp();
+    public static SessionInfo sessionInfo() {
+        while (mbean.get() == null) {
+            if (!creating.getAndSet(true)) {
+                setUp();
+            }
         }
-        return mbean;
+        return mbean.get();
     }
 
     private JMXAgent() {
