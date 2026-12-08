@@ -17,6 +17,7 @@
 #include <jni.h>
 #include "com_tsurugidb_tsubakuro_channel_ipc_connection_IpcConnectorImpl.h"
 #include "udf_wires.h"
+#include "exception_utility.h"
 
 using namespace tateyama::common::wire;
 
@@ -28,21 +29,18 @@ using namespace tateyama::common::wire;
 JNIEXPORT jlong JNICALL Java_com_tsurugidb_tsubakuro_channel_ipc_connection_IpcConnectorImpl_getConnectorNative
 (JNIEnv *env, jclass, jstring name)
 {
-    connection_container* container;
     const char* name_ = env->GetStringUTFChars(name, NULL);
-    if (name_ == NULL) return 0;
-    jsize len_ = env->GetStringUTFLength(name);
-
     try {
+        connection_container* container;
+        if (name_ == NULL) return 0;
+        jsize len_ = env->GetStringUTFLength(name);
+
         container = new connection_container(std::string_view(name_, len_));
         env->ReleaseStringUTFChars(name, name_);
         return static_cast<jlong>(reinterpret_cast<std::uintptr_t>(container));
-    } catch (std::runtime_error &e) {
+    } catch (std::exception &e) {
         env->ReleaseStringUTFChars(name, name_);
-        jclass classj = env->FindClass("Ljava/io/IOException;");
-        if (classj == nullptr) { std::abort(); }
-        env->ThrowNew(classj, e.what());
-        env->DeleteLocalRef(classj);
+        exception_utility::throw_io_exception(env, e.what());
         return 0;
     }
 }
@@ -55,14 +53,11 @@ JNIEXPORT jlong JNICALL Java_com_tsurugidb_tsubakuro_channel_ipc_connection_IpcC
 JNIEXPORT jlong JNICALL Java_com_tsurugidb_tsubakuro_channel_ipc_connection_IpcConnectorImpl_requestNative
 (JNIEnv *env, jclass, jlong handle)
 {
-    connection_container* container = reinterpret_cast<connection_container*>(static_cast<std::uintptr_t>(handle));
     try {
+        connection_container* container = reinterpret_cast<connection_container*>(static_cast<std::uintptr_t>(handle));
         return container->get_connection_queue().request();
-    } catch (std::runtime_error &e) {
-        jclass classj = env->FindClass("Ljava/io/IOException;");
-        if (classj == nullptr) { std::abort(); }
-        env->ThrowNew(classj, e.what());
-        env->DeleteLocalRef(classj);
+    } catch (std::exception &e) {
+        exception_utility::throw_io_exception(env, e.what());
         return 0;
     }
 }
@@ -75,15 +70,17 @@ JNIEXPORT jlong JNICALL Java_com_tsurugidb_tsubakuro_channel_ipc_connection_IpcC
 JNIEXPORT jlong JNICALL Java_com_tsurugidb_tsubakuro_channel_ipc_connection_IpcConnectorImpl_waitNative__JJ
 (JNIEnv *env, jclass, jlong handle, jlong id)
 {
-    connection_container* container = reinterpret_cast<connection_container*>(static_cast<std::uintptr_t>(handle));
-    if (auto session_id = container->get_connection_queue().wait(id); session_id != tateyama::common::wire::connection_queue::session_id_indicating_error) {
-        return session_id;
+    try {
+        connection_container* container = reinterpret_cast<connection_container*>(static_cast<std::uintptr_t>(handle));
+        if (auto session_id = container->get_connection_queue().wait(id); session_id != tateyama::common::wire::connection_queue::session_id_indicating_error) {
+            return session_id;
+        }
+        exception_utility::throw_exception(env, "Ljava/net/ConnectException;", "IPC connection establishment failure");
+        return 0;
+    } catch (std::exception &e) {
+        exception_utility::throw_io_exception(env, e.what());
+        return 0;
     }
-    jclass classj = env->FindClass("Ljava/net/ConnectException;");
-    if (classj == nullptr) { std::abort(); }
-    env->ThrowNew(classj, "IPC connection establishment failure");
-    env->DeleteLocalRef(classj);
-    return 0;
 }
 
 /*
@@ -94,21 +91,15 @@ JNIEXPORT jlong JNICALL Java_com_tsurugidb_tsubakuro_channel_ipc_connection_IpcC
 JNIEXPORT jlong JNICALL Java_com_tsurugidb_tsubakuro_channel_ipc_connection_IpcConnectorImpl_waitNative__JJJ
 (JNIEnv *env, jclass, jlong handle, jlong id, long timeout)
 {
-    connection_container* container = reinterpret_cast<connection_container*>(static_cast<std::uintptr_t>(handle));
     try {
+        connection_container* container = reinterpret_cast<connection_container*>(static_cast<std::uintptr_t>(handle));
         if (auto session_id = container->get_connection_queue().wait(id, timeout / 1000); session_id != tateyama::common::wire::connection_queue::session_id_indicating_error) {
             return session_id;
         }
-        jclass classj = env->FindClass("Ljava/net/ConnectException;");
-        if (classj == nullptr) { std::abort(); }
-        env->ThrowNew(classj, "IPC connection establishment failure");
-        env->DeleteLocalRef(classj);
+        exception_utility::throw_exception(env, "Ljava/net/ConnectException;", "IPC connection establishment failure");
         return 0;
-    } catch (std::runtime_error &e) {
-        jclass classj = env->FindClass("Ljava/util/concurrent/TimeoutException;");
-        if (classj == nullptr) { std::abort(); }
-        env->ThrowNew(classj, e.what());
-        env->DeleteLocalRef(classj);
+    } catch (std::exception &e) {
+        exception_utility::throw_exception(env, "Ljava/util/concurrent/TimeoutException;", e.what());
         return 0;
     }
 }
@@ -119,10 +110,15 @@ JNIEXPORT jlong JNICALL Java_com_tsurugidb_tsubakuro_channel_ipc_connection_IpcC
  * Signature: (JJ)Z
  */
 JNIEXPORT jboolean JNICALL Java_com_tsurugidb_tsubakuro_channel_ipc_connection_IpcConnectorImpl_checkNative
-(JNIEnv *, jclass, jlong handle, jlong id)
+(JNIEnv *env, jclass, jlong handle, jlong id)
 {
-    connection_container* container = reinterpret_cast<connection_container*>(static_cast<std::uintptr_t>(handle));
-    return container->get_connection_queue().check(id);
+    try {
+        connection_container* container = reinterpret_cast<connection_container*>(static_cast<std::uintptr_t>(handle));
+        return container->get_connection_queue().check(id);
+    } catch (std::exception &e) {
+        exception_utility::throw_exception(env, "Ljava/util/concurrent/TimeoutException;", e.what());
+        return false;
+    }
 }
 
 /*
@@ -131,8 +127,12 @@ JNIEXPORT jboolean JNICALL Java_com_tsurugidb_tsubakuro_channel_ipc_connection_I
  * Signature: (J)V
  */
 JNIEXPORT void JNICALL Java_com_tsurugidb_tsubakuro_channel_ipc_connection_IpcConnectorImpl_closeConnectorNative
-(JNIEnv *, jclass, jlong handle)
+(JNIEnv *env, jclass, jlong handle)
 {
-    connection_container* container = reinterpret_cast<connection_container*>(static_cast<std::uintptr_t>(handle));
-    delete container;
+    try {
+        connection_container* container = reinterpret_cast<connection_container*>(static_cast<std::uintptr_t>(handle));
+        delete container;
+    } catch (std::exception &e) {
+        exception_utility::throw_exception(env, "Ljava/util/concurrent/TimeoutException;", e.what());
+    }
 }
