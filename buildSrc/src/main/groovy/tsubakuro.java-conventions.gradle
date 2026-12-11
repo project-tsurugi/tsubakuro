@@ -40,17 +40,12 @@ dependencies {
 }
 
 checkstyle {
-    toolVersion = '9.3'
     configFile = rootProject.file('buildSrc/src/main/resources/checkstyle.xml')
     if ('strict' == findProperty('checkMode')) {
         maxWarnings = 0
     }
 }
 checkstyleMain.exclude '**/proto/*.java'
-
-spotbugs {
-    toolVersion = '4.8.3'
-}
 
 spotbugsMain {
     onlyAnalyze = [ 'com.tsurugidb.tsubakuro.-' ]

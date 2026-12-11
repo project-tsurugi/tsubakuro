@@ -46,7 +46,7 @@ public interface DiagnosticCode {
      * Provides {@link DiagnosticCode}.
      */
     @FunctionalInterface
-    public interface Provider {
+    interface Provider {
 
         /**
          * Returns diagnostic code.

@@ -44,7 +44,7 @@ public class FutureStreamWireImpl implements FutureResponse<Wire> {
     private final AtomicReference<Wire> result = new AtomicReference<>();
     private final Lock lock = new ReentrantLock();
     private FutureResponse<Long> futureSessionId = null;
-    private boolean closed = false;
+    private final AtomicBoolean closed = new AtomicBoolean(false);
 
     FutureStreamWireImpl(StreamLink streamLink, WireImpl wireImpl, ClientInformation clientInformation) {
         this.streamLink = streamLink;
@@ -98,7 +98,7 @@ public class FutureStreamWireImpl implements FutureResponse<Wire> {
                 // never falls through here when timeout is not enabled
                 throw new TimeoutException("get() by another thread has not returned within the specified time (" + timeout + " " + unit + ")");
             }
-            if (closed) {
+            if (closed.get()) {
                 throw new IOException("FutureStreamWireImpl is already closed");
             }
         }
@@ -124,8 +124,7 @@ public class FutureStreamWireImpl implements FutureResponse<Wire> {
 
     private void closeInternal() throws IOException, InterruptedException, ServerException {
         Exception top = null;
-        if (!closed) {
-            closed = true;
+        if (!closed.getAndSet(true)) {
             if (result.get() == null) {
                 try {
                     if (futureSessionId != null) {

@@ -19,6 +19,7 @@ import java.io.IOException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
@@ -37,7 +38,7 @@ public abstract class Link implements ServerResource {
     private final AtomicBoolean useLink = new AtomicBoolean();
     private final Lock lock = new ReentrantLock();
     private final Condition response = lock.newCondition();
-    private long receivedMessageNumber = 0;
+    private final AtomicLong receivedMessageNumber = new AtomicLong(0L);
     private ResponseBox responseBox = new ResponseBox(this, RESPONSE_BOX_SIZE, RESPONSE_BOX_URGENT_SIZE);
 
     /**
@@ -48,7 +49,7 @@ public abstract class Link implements ServerResource {
     /**
      * The close timeout in closeTimeUnit.
      */
-    protected long closeTimeout = 0;
+    protected AtomicLong closeTimeout = new AtomicLong(0L);
 
     /**
      * The session ID assigned to this link.
@@ -60,7 +61,7 @@ public abstract class Link implements ServerResource {
      * @return receivedMessageNumber
      **/
     public long messageNumber() {
-        return receivedMessageNumber;
+        return receivedMessageNumber.longValue();
     }
 
     /**
@@ -77,7 +78,7 @@ public abstract class Link implements ServerResource {
             if (!useLink.getAndSet(true)) {
                 lock.lock();
                 try {
-                    if (receivedMessageNumber > checkedMessageNumber) {
+                    if (receivedMessageNumber.longValue() > checkedMessageNumber) {
                         useLink.set(false);
                         response.signalAll();
                         return;
@@ -89,7 +90,7 @@ public abstract class Link implements ServerResource {
                     if (!doPull(t, u)) {
                         throw new IOException(linkLostMessage());
                     }
-                    receivedMessageNumber++;
+                    receivedMessageNumber.incrementAndGet();
                 } catch (IOException | TimeoutException e) {
                     throw e;
                 } finally {
@@ -104,7 +105,7 @@ public abstract class Link implements ServerResource {
             } else {
                 lock.lock();
                 try {
-                    if (receivedMessageNumber > checkedMessageNumber) {
+                    if (receivedMessageNumber.longValue() > checkedMessageNumber) {
                         return;
                     }
                     if (!useLink.get()) {
@@ -184,7 +185,7 @@ public abstract class Link implements ServerResource {
      * @param t the timeout
      */
     public void setCloseTimeout(Timeout t) {
-        closeTimeout = t.value();
+        closeTimeout.set(t.value());
         closeTimeUnit = t.unit();
     }
 
@@ -257,7 +258,7 @@ public abstract class Link implements ServerResource {
 
     // to suppress spotbug error
     long value() {
-        return this.closeTimeout;
+        return this.closeTimeout.longValue();
     }
     TimeUnit unit() {
         return this.closeTimeUnit;
