@@ -19,6 +19,7 @@
 #include "com_tsurugidb_tsubakuro_channel_ipc_IpcLink.h"
 #include "com_tsurugidb_tsubakuro_channel_ipc_sql_ResultSetWireImpl.h"
 #include "udf_wires.h"
+#include "exception_utility.h"
 
 using namespace tateyama::common::wire;
 
@@ -30,21 +31,18 @@ using namespace tateyama::common::wire;
 JNIEXPORT jlong JNICALL Java_com_tsurugidb_tsubakuro_channel_ipc_IpcLink_openNative
 (JNIEnv *env, jclass, jstring name)
 {
-    session_wire_container* swc;
     const char* name_ = env->GetStringUTFChars(name, nullptr);
-    if (name_ == nullptr) return 0;
-    jsize len_ = env->GetStringUTFLength(name);
-
     try {
+        session_wire_container* swc;
+        if (name_ == nullptr) return 0;
+        jsize len_ = env->GetStringUTFLength(name);
+
         swc = new session_wire_container(std::string_view(name_, len_));
         env->ReleaseStringUTFChars(name, name_);
         return static_cast<jlong>(reinterpret_cast<std::uintptr_t>(swc));
-    } catch (std::runtime_error &e) {
+    } catch (std::exception &e) {
         env->ReleaseStringUTFChars(name, name_);
-        jclass classj = env->FindClass("Ljava/io/IOException;");
-        if (classj == nullptr) { std::abort(); }
-        env->ThrowNew(classj, e.what());
-        env->DeleteLocalRef(classj);
+        exception_utility::throw_io_exception(env, e.what());
         return 0;
     }
 }
@@ -56,13 +54,17 @@ JNIEXPORT jlong JNICALL Java_com_tsurugidb_tsubakuro_channel_ipc_IpcLink_openNat
  */
 JNIEXPORT void JNICALL Java_com_tsurugidb_tsubakuro_channel_ipc_IpcLink_sendNative
   (JNIEnv *env, jclass, jlong handle, jint slot, jbyteArray message) {
-    session_wire_container* swc = reinterpret_cast<session_wire_container*>(static_cast<std::uintptr_t>(handle));
+    try {
+        session_wire_container* swc = reinterpret_cast<session_wire_container*>(static_cast<std::uintptr_t>(handle));
 
-    auto m_address = env->GetByteArrayElements(message, nullptr);
+        auto m_address = env->GetByteArrayElements(message, nullptr);
 
-    auto& request_wire = swc->get_request_wire();
-    request_wire.write(static_cast<signed char*>(m_address), env->GetArrayLength(message), slot);
-    env->ReleaseByteArrayElements(message, m_address, JNI_ABORT);
+        auto& request_wire = swc->get_request_wire();
+        request_wire.write(static_cast<signed char*>(m_address), env->GetArrayLength(message), slot);
+        env->ReleaseByteArrayElements(message, m_address, JNI_ABORT);
+    } catch (std::exception &e) {
+        exception_utility::throw_io_exception(env, e.what());
+    }
 }
 
 /*
@@ -86,26 +88,17 @@ JNIEXPORT jint JNICALL Java_com_tsurugidb_tsubakuro_channel_ipc_IpcLink_awaitNat
                 return header.get_idx();
             }
             return -1;
-        } catch (std::runtime_error &e) {
+        } catch (std::exception &e) {
             if (timeout_remain == 0) {
-                jclass classj = env->FindClass("Ljava/util/concurrent/TimeoutException;");
-                if (classj == nullptr) { std::abort(); }
-                env->ThrowNew(classj, e.what());
-                env->DeleteLocalRef(classj);
+                exception_utility::throw_exception(env, "Ljava/util/concurrent/TimeoutException;", e.what());
                 return 0;
             }
             if (response_wire.check_shutdown()) {
-                jclass classj = env->FindClass("Ljava/io/IOException;");
-                if (classj == nullptr) { std::abort(); }
-                env->ThrowNew(classj, ("Session has been shutdown"));;
-                env->DeleteLocalRef(classj);
+                exception_utility::throw_io_exception(env, "Session has been shutdown");
                 return 0;
             }
             if (auto err = swc->get_status_provider().is_alive(); !err.empty()) {
-                jclass classj = env->FindClass("Ljava/io/IOException;");
-                if (classj == nullptr) { std::abort(); }
-                env->ThrowNew(classj, (std::string("No response from the server for a long time, server status check result is '") + err + "'").c_str());;
-                env->DeleteLocalRef(classj);
+                exception_utility::throw_io_exception(env, std::string("No response from the server for a long time, server status check result is '") + err + "'");
                 return 0;
             }
         }
@@ -118,11 +111,16 @@ JNIEXPORT jint JNICALL Java_com_tsurugidb_tsubakuro_channel_ipc_IpcLink_awaitNat
  * Signature: (J)I
  */
 JNIEXPORT jint JNICALL Java_com_tsurugidb_tsubakuro_channel_ipc_IpcLink_getInfoNative
-  (JNIEnv *, jclass, jlong handle)
+  (JNIEnv *env, jclass, jlong handle)
 {
-    session_wire_container* swc = reinterpret_cast<session_wire_container*>(static_cast<std::uintptr_t>(handle));
+    try {
+        session_wire_container* swc = reinterpret_cast<session_wire_container*>(static_cast<std::uintptr_t>(handle));
 
-    return swc->get_response_wire().get_type();
+        return swc->get_response_wire().get_type();
+    } catch (std::exception &e) {
+        exception_utility::throw_io_exception(env, e.what());
+        return 0;
+    }
 }
 
 /*
@@ -133,22 +131,27 @@ JNIEXPORT jint JNICALL Java_com_tsurugidb_tsubakuro_channel_ipc_IpcLink_getInfoN
 JNIEXPORT jbyteArray JNICALL Java_com_tsurugidb_tsubakuro_channel_ipc_IpcLink_receiveNative
   (JNIEnv *env, jclass, jlong handle)
 {
-    session_wire_container* swc = reinterpret_cast<session_wire_container*>(static_cast<std::uintptr_t>(handle));
-    auto& response_wire = swc->get_response_wire();
+    try {
+        session_wire_container* swc = reinterpret_cast<session_wire_container*>(static_cast<std::uintptr_t>(handle));
+        auto& response_wire = swc->get_response_wire();
 
-    auto len = response_wire.get_length();
-    jbyteArray dstj = env->NewByteArray(static_cast<jint>(len));
-    if (dstj == NULL) {
-        return NULL;
-    }
-    jbyte* dst = env->GetByteArrayElements(dstj, NULL);
-    if (dst == NULL) {
-        return NULL;
-    }
-    response_wire.read(dst);
-    env->ReleaseByteArrayElements(dstj, dst, 0);
+        auto len = response_wire.get_length();
+        jbyteArray dstj = env->NewByteArray(static_cast<jint>(len));
+        if (dstj == NULL) {
+            return NULL;
+        }
+        jbyte* dst = env->GetByteArrayElements(dstj, NULL);
+        if (dst == NULL) {
+            return NULL;
+        }
+        response_wire.read(dst);
+        env->ReleaseByteArrayElements(dstj, dst, 0);
 
-    return dstj;
+        return dstj;
+    } catch (std::exception &e) {
+        exception_utility::throw_io_exception(env, e.what());
+        return nullptr;
+    }
 }
 
 /*
@@ -157,13 +160,18 @@ JNIEXPORT jbyteArray JNICALL Java_com_tsurugidb_tsubakuro_channel_ipc_IpcLink_re
  * Signature: (J)Z
  */
 JNIEXPORT jboolean JNICALL Java_com_tsurugidb_tsubakuro_channel_ipc_IpcLink_isAliveNative
-(JNIEnv *, jclass, jlong handle)
+(JNIEnv *env, jclass, jlong handle)
 {
-    session_wire_container* swc = reinterpret_cast<session_wire_container*>(static_cast<std::uintptr_t>(handle));
-    if (swc->get_response_wire().check_shutdown()) {
+    try {
+        session_wire_container* swc = reinterpret_cast<session_wire_container*>(static_cast<std::uintptr_t>(handle));
+        if (swc->get_response_wire().check_shutdown()) {
+            return false;
+        }
+        return swc->get_status_provider().is_alive().empty();
+    } catch (std::exception &e) {
+        exception_utility::throw_io_exception(env, e.what());
         return false;
     }
-    return swc->get_status_provider().is_alive().empty();
 }
 
 /*
@@ -172,10 +180,15 @@ JNIEXPORT jboolean JNICALL Java_com_tsurugidb_tsubakuro_channel_ipc_IpcLink_isAl
  * Signature: (J)Z
  */
 JNIEXPORT jboolean JNICALL Java_com_tsurugidb_tsubakuro_channel_ipc_IpcLink_isShutdownNative
-(JNIEnv *, jclass, jlong handle)
+(JNIEnv *env, jclass, jlong handle)
 {
-    session_wire_container* swc = reinterpret_cast<session_wire_container*>(static_cast<std::uintptr_t>(handle));
-    return swc->get_response_wire().check_shutdown();
+    try {
+        session_wire_container* swc = reinterpret_cast<session_wire_container*>(static_cast<std::uintptr_t>(handle));
+        return swc->get_response_wire().check_shutdown();
+    } catch (std::exception &e) {
+        exception_utility::throw_io_exception(env, e.what());
+        return false;
+    }
 }
 
 /*
@@ -184,12 +197,16 @@ JNIEXPORT jboolean JNICALL Java_com_tsurugidb_tsubakuro_channel_ipc_IpcLink_isSh
  * Signature: (J)V
  */
 JNIEXPORT void JNICALL Java_com_tsurugidb_tsubakuro_channel_ipc_IpcLink_closeNative
-(JNIEnv *, jclass, jlong handle)
+(JNIEnv *env, jclass, jlong handle)
 {
-    session_wire_container* swc = reinterpret_cast<session_wire_container*>(static_cast<std::uintptr_t>(handle));
+    try {
+        session_wire_container* swc = reinterpret_cast<session_wire_container*>(static_cast<std::uintptr_t>(handle));
 
-    if (swc != nullptr) {
-        swc->get_response_wire().close();
+        if (swc != nullptr) {
+            swc->get_response_wire().close();
+        }
+    } catch (std::exception &e) {
+        exception_utility::throw_io_exception(env, e.what());
     }
 }
 
@@ -199,15 +216,19 @@ JNIEXPORT void JNICALL Java_com_tsurugidb_tsubakuro_channel_ipc_IpcLink_closeNat
  * Signature: (J)V
  */
 JNIEXPORT void JNICALL Java_com_tsurugidb_tsubakuro_channel_ipc_IpcLink_destroyNative
-(JNIEnv *, jclass, jlong handle)
+(JNIEnv *env, jclass, jlong handle)
 {
-    session_wire_container* swc = reinterpret_cast<session_wire_container*>(static_cast<std::uintptr_t>(handle));
+    try {
+        session_wire_container* swc = reinterpret_cast<session_wire_container*>(static_cast<std::uintptr_t>(handle));
 
-    if (swc != nullptr) {
-        if (swc->is_deletable()) {
-            swc->get_request_wire().disconnect();
-            delete swc;
+        if (swc != nullptr) {
+            if (swc->is_deletable()) {
+                swc->get_request_wire().disconnect();
+                delete swc;
+            }
         }
+    } catch (std::exception &e) {
+        exception_utility::throw_io_exception(env, e.what());
     }
 }
 
@@ -219,18 +240,15 @@ JNIEXPORT void JNICALL Java_com_tsurugidb_tsubakuro_channel_ipc_IpcLink_destroyN
 JNIEXPORT jlong JNICALL Java_com_tsurugidb_tsubakuro_channel_ipc_sql_ResultSetWireImpl_createNative
 (JNIEnv *env, jclass, jlong handle, jstring name)
 {
-    session_wire_container* swc = reinterpret_cast<session_wire_container*>(static_cast<std::uintptr_t>(handle));
-
-    session_wire_container::resultset_wires_container* rwc {};
     try {
+        session_wire_container* swc = reinterpret_cast<session_wire_container*>(static_cast<std::uintptr_t>(handle));
+
+        session_wire_container::resultset_wires_container* rwc {};
         rwc = swc->create_resultset_wire();
 
         const char* name_ = env->GetStringUTFChars(name, nullptr);
         if (name_ == nullptr) {
-            jclass classj = env->FindClass("Ljava/io/IOException;");
-            if (classj == nullptr) { std::abort(); }
-            env->ThrowNew(classj, "name is null");
-            env->DeleteLocalRef(classj);
+            exception_utility::throw_io_exception(env, "name is null");
             return 0;
         }
         jsize len_ = env->GetStringUTFLength(name);
@@ -238,21 +256,15 @@ JNIEXPORT jlong JNICALL Java_com_tsurugidb_tsubakuro_channel_ipc_sql_ResultSetWi
         try {
             rwc->connect(std::string_view(name_, len_));
             env->ReleaseStringUTFChars(name, name_);
-        } catch (std::runtime_error &e) {
+        } catch (std::exception &e) {
             env->ReleaseStringUTFChars(name, name_);
-            jclass classj = env->FindClass("Ljava/io/IOException;");
-            if (classj == nullptr) { std::abort(); }
-            env->ThrowNew(classj, e.what());
-            env->DeleteLocalRef(classj);
+            exception_utility::throw_io_exception(env, e.what());
             return 0;
         }
 
         return static_cast<jlong>(reinterpret_cast<std::uintptr_t>(rwc));
-    } catch (std::runtime_error &e) {
-        jclass classj = env->FindClass("Ljava/io/IOException;");
-        if (classj == nullptr) { std::abort(); }
-        env->ThrowNew(classj, e.what());
-        env->DeleteLocalRef(classj);
+    } catch (std::exception &e) {
+        exception_utility::throw_io_exception(env, e.what());
         return 0;
     }
 }
@@ -282,22 +294,16 @@ JNIEXPORT jobject JNICALL Java_com_tsurugidb_tsubakuro_channel_ipc_sql_ResultSet
                 return env->NewDirectByteBuffer(static_cast<void*>(const_cast<char*>(buf.data())), buf.length());
             }
             return nullptr;
-        } catch (std::runtime_error &e) {
+        } catch (std::exception &e) {
             if (do_timeout) {
                 timeout_us -= current_timeout;
                 if (timeout_us <= 0) {
-                    jclass classj = env->FindClass("Ljava/io/InterruptedIOException;");
-                    if (classj == nullptr) { std::abort(); }
-                    env->ThrowNew(classj, (std::string("No response from the server in the specified time (") + std::to_string(timeout_ns) + " nS)").c_str());;
-                    env->DeleteLocalRef(classj);
+                    exception_utility::throw_exception(env, "Ljava/io/InterruptedIOException;", std::string("No response from the server in the specified time (") + std::to_string(timeout_ns) + " nS)");
                     return nullptr;
                 }
             }
             if (auto err = rwc->get_envelope()->get_status_provider().is_alive(); !err.empty()) {
-                jclass classj = env->FindClass("Ljava/io/IOException;");
-                if (classj == nullptr) { std::abort(); }
-                env->ThrowNew(classj, (std::string("No response from the server for a long time, server status check result is '") + err + "'").c_str());;
-                env->DeleteLocalRef(classj);
+                exception_utility::throw_io_exception(env, std::string("No response from the server for a long time, server status check result is '") + err + "'");
                 return nullptr;
             }
             continue;
@@ -311,12 +317,16 @@ JNIEXPORT jobject JNICALL Java_com_tsurugidb_tsubakuro_channel_ipc_sql_ResultSet
  * Signature: (JJ)V
  */
 JNIEXPORT void JNICALL Java_com_tsurugidb_tsubakuro_channel_ipc_sql_ResultSetWireImpl_disposeUsedDataNative
-(JNIEnv *, jclass, jlong handle, jlong size)
+(JNIEnv *env, jclass, jlong handle, jlong size)
 {
-    session_wire_container::resultset_wires_container* rwc = reinterpret_cast<session_wire_container::resultset_wires_container*>(static_cast<std::uintptr_t>(handle));
+    try {
+        session_wire_container::resultset_wires_container* rwc = reinterpret_cast<session_wire_container::resultset_wires_container*>(static_cast<std::uintptr_t>(handle));
 
-    if (size > 0) {
-        rwc->dispose();
+        if (size > 0) {
+            rwc->dispose();
+        }
+    } catch (std::exception &e) {
+        exception_utility::throw_io_exception(env, e.what());
     }
 }
 
@@ -326,11 +336,16 @@ JNIEXPORT void JNICALL Java_com_tsurugidb_tsubakuro_channel_ipc_sql_ResultSetWir
  * Signature: (J)Z
  */
 JNIEXPORT jboolean JNICALL Java_com_tsurugidb_tsubakuro_channel_ipc_sql_ResultSetWireImpl_isEndOfRecordNative
-(JNIEnv *, jclass, jlong handle)
+(JNIEnv *env, jclass, jlong handle)
 {
-    session_wire_container::resultset_wires_container* rwc = reinterpret_cast<session_wire_container::resultset_wires_container*>(static_cast<std::uintptr_t>(handle));
+    try {
+        session_wire_container::resultset_wires_container* rwc = reinterpret_cast<session_wire_container::resultset_wires_container*>(static_cast<std::uintptr_t>(handle));
 
-    return static_cast<jboolean>(rwc->is_eor());
+        return static_cast<jboolean>(rwc->is_eor());
+    } catch (std::exception &e) {
+        exception_utility::throw_io_exception(env, e.what());
+        return false;
+    }
 }
 
 /*
@@ -339,17 +354,21 @@ JNIEXPORT jboolean JNICALL Java_com_tsurugidb_tsubakuro_channel_ipc_sql_ResultSe
  * Signature: (J)V
  */
 JNIEXPORT void JNICALL Java_com_tsurugidb_tsubakuro_channel_ipc_sql_ResultSetWireImpl_closeNative
-(JNIEnv *, jclass, jlong handle)
+(JNIEnv *env, jclass, jlong handle)
 {
-    session_wire_container::resultset_wires_container* rwc = reinterpret_cast<session_wire_container::resultset_wires_container*>(static_cast<std::uintptr_t>(handle));
+    try {
+        session_wire_container::resultset_wires_container* rwc = reinterpret_cast<session_wire_container::resultset_wires_container*>(static_cast<std::uintptr_t>(handle));
 
-    if (rwc != nullptr) {
-        session_wire_container* swc = rwc->get_envelope();
-        if (swc != nullptr) {
-            if (swc->dispose_resultset_wire(rwc)) {
-                swc->get_request_wire().disconnect();
-                delete swc;
-            } 
+        if (rwc != nullptr) {
+            session_wire_container* swc = rwc->get_envelope();
+            if (swc != nullptr) {
+                if (swc->dispose_resultset_wire(rwc)) {
+                    swc->get_request_wire().disconnect();
+                    delete swc;
+                }
+            }
         }
+    } catch (std::exception &e) {
+        exception_utility::throw_io_exception(env, e.what());
     }
 }
