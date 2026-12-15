@@ -31,7 +31,9 @@ import javax.annotation.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.fasterxml.jackson.core.JsonFactory;
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.StreamReadConstraints;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -64,6 +66,18 @@ public class JsonPlanGraphLoader implements PlanGraphLoader {
      * @see #SUPPORTED_FORMAT_VERSION_MIN
      */
     public static final long SUPPORTED_FORMAT_VERSION_MAX = 2;
+
+    /**
+     * The maximum nesting depth of JSON text which the default JSON analyzer accepts.
+     * <p>
+     * The nesting depth of explain information is a little larger than that of the syntax tree
+     * of the original SQL statement.
+     * This value is much larger than the default of Jackson (1,000), and is large enough
+     * for the deepest syntax tree which the server accepts.
+     * </p>
+     * @see Builder#withObjectMapper(ObjectMapper)
+     */
+    public static final int DEFAULT_MAX_NESTING_DEPTH = 10_000;
 
     private static final String KIND_SUFFIX_STATEMENT = "_statement"; //$NON-NLS-1$
 
@@ -129,6 +143,11 @@ public class JsonPlanGraphLoader implements PlanGraphLoader {
          * Sets JSON analyzer.
          * <p>
          * This is for configuring behavior of input JSON text parser (e.g. accepts JSON with comments).
+         * </p>
+         * <p>
+         * The default JSON analyzer accepts JSON text nested up to {@link JsonPlanGraphLoader#DEFAULT_MAX_NESTING_DEPTH}.
+         * The specified mapper is used as is; configure its {@link StreamReadConstraints}
+         * to analyze such deeply nested JSON text.
          * </p>
          * @param mapper JSON analyzer
          * @return this
@@ -274,7 +293,7 @@ public class JsonPlanGraphLoader implements PlanGraphLoader {
 
             LOG.trace("building JsonPlanGraphLoader: {}", statements); //$NON-NLS-1$
             return new JsonPlanGraphLoader(
-                    objectMapper != null ? objectMapper : new ObjectMapper(),
+                    objectMapper != null ? objectMapper : createDefaultObjectMapper(),
                     statements);
         }
 
@@ -337,6 +356,16 @@ public class JsonPlanGraphLoader implements PlanGraphLoader {
      */
     public static Builder newBuilder() {
         return new Builder();
+    }
+
+    private static ObjectMapper createDefaultObjectMapper() {
+        var constraints = StreamReadConstraints.builder()
+                .maxNestingDepth(DEFAULT_MAX_NESTING_DEPTH)
+                .build();
+        var factory = JsonFactory.builder()
+                .streamReadConstraints(constraints)
+                .build();
+        return new ObjectMapper(factory);
     }
 
     /**

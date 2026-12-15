@@ -199,6 +199,34 @@ class JsonPlanGraphLoaderTest {
     }
 
     @Test
+    void deeply_nested() throws Exception {
+        var text = nest(TestUtil.readStatement("execute-emit"), JsonPlanGraphLoader.DEFAULT_MAX_NESTING_DEPTH);
+        var graph = JsonPlanGraphLoader.newBuilder().build().load(text);
+        get(graph, "emit");
+    }
+
+    @Test
+    void deeply_nested_exceed() throws Exception {
+        var text = nest(TestUtil.readStatement("execute-emit"), JsonPlanGraphLoader.DEFAULT_MAX_NESTING_DEPTH + 1);
+        var loader = JsonPlanGraphLoader.newBuilder().build();
+        assertThrows(PlanGraphException.class, () -> loader.load(text));
+    }
+
+    /**
+     * Adds an extra property to the top-level object of the statement: {"nested": [[...[]...]], ...}.
+     * @param statement the statement JSON text
+     * @param depth the nesting depth of the resulting JSON text, including the top-level object
+     * @return the resulting JSON text
+     */
+    private static String nest(String statement, int depth) {
+        int arrays = depth - 1;
+        int start = statement.indexOf('{');
+        return statement.substring(0, start + 1)
+                + "\"nested\":" + "[".repeat(arrays) + "]".repeat(arrays) + ","
+                + statement.substring(start + 1);
+    }
+
+    @Test
     void builder_register_statements() throws Exception {
         var graph = loadStatement("create_table", JsonPlanGraphLoader.newBuilder()
                 .register("create_table_statement", new StatementAnalyzer() {
