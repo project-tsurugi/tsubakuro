@@ -43,7 +43,7 @@ public interface ServerResource extends AutoCloseable {
      * Handles closed {@link ServerResource}.
      */
     @FunctionalInterface
-    public interface CloseHandler {
+    interface CloseHandler {
         /**
          * Handles closed {@link ServerResource}.
          * @param resource the resource that {@link ServerResource#close()} was invoked

@@ -36,7 +36,7 @@ public class ResultSetBox {
     private Condition availableCondition = lock.newCondition();
     private Lock[] slotLock = new ReentrantLock[SIZE];
     private Condition[] slotCondition = new Condition[SIZE];
-    private boolean intentionalClose = false;
+    private volatile boolean intentionalClose = false;
 
     /**
      * Creates a new ResultSetBox.

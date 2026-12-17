@@ -373,7 +373,7 @@ public class DotGenerator {
         output.append('\n');
     }
 
-    private static class Counter {
+    private static final class Counter {
         int value;
     }
 }

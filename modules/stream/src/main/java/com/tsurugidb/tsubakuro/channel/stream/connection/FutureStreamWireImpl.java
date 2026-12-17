@@ -44,7 +44,7 @@ public class FutureStreamWireImpl implements FutureResponse<Wire> {
     private final AtomicReference<Wire> result = new AtomicReference<>();
     private final Lock lock = new ReentrantLock();
     private FutureResponse<Long> futureSessionId = null;
-    private boolean closed = false;
+    private volatile boolean closed = false;
 
     FutureStreamWireImpl(StreamLink streamLink, WireImpl wireImpl, ClientInformation clientInformation) {
         this.streamLink = streamLink;

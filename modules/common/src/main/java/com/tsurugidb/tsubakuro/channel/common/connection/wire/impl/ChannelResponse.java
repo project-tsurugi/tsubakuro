@@ -137,7 +137,7 @@ public class ChannelResponse implements Response {
      */
     public static final int CANCEL_STATUS_CANCEL_BEFORE_REQUEST_SEND = -9;
 
-    private long cancelThreadId = 0;
+    private volatile long cancelThreadId = 0;
 
     private final AtomicReference<ByteBuffer> main = new AtomicReference<>();
     private final AtomicReference<SqlResponse.ExecuteQuery> metadata = new AtomicReference<>();

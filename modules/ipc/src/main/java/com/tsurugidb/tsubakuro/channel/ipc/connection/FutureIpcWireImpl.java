@@ -45,7 +45,7 @@ public class FutureIpcWireImpl implements FutureResponse<Wire> {
     private final AtomicReference<Wire> result = new AtomicReference<>();
     private final Lock lock = new ReentrantLock();
     private final boolean connectException;
-    private boolean closed = false;
+    private volatile boolean closed = false;
 
     FutureIpcWireImpl(IpcConnectorImpl connector, long id, @Nonnull ClientInformation clientInformation) {
         this.connector = connector;

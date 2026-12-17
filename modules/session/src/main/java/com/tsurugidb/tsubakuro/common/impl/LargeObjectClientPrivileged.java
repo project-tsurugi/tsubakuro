@@ -148,7 +148,7 @@ public class LargeObjectClientPrivileged implements LargeObjectClient {
         return FutureResponse.returns(largeObjectInfo);
     }
 
-    private class OpenInputStreamProcessor implements MainResponseProcessor<InputStream> {
+    private final class OpenInputStreamProcessor implements MainResponseProcessor<InputStream> {
         @Override
         public InputStream process(ByteBuffer payload) throws IOException, ServerException, InterruptedException {
             var message = BlobRelayPrivilegeResponse.GetBlob.parseDelimitedFrom(new ByteBufferInputStream(payload));
@@ -221,7 +221,7 @@ public class LargeObjectClientPrivileged implements LargeObjectClient {
         }
     }
 
-    private class BlobRelayPrivilegeProcessor implements MainResponseProcessor<LargeObjectCache> {
+    private final class BlobRelayPrivilegeProcessor implements MainResponseProcessor<LargeObjectCache> {
         @Override
         public LargeObjectCache process(ByteBuffer payload) throws IOException, ServerException, InterruptedException {
             var message = BlobRelayPrivilegeResponse.GetBlob.parseDelimitedFrom(new ByteBufferInputStream(payload));

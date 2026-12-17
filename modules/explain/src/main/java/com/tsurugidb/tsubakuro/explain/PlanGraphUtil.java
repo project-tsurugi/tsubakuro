@@ -37,7 +37,7 @@ public final class PlanGraphUtil {
 
     static final Logger LOG = LoggerFactory.getLogger(PlanGraphUtil.class);
 
-    private static class BasicBlock {
+    private static final class BasicBlock {
         final List<PlanNode> elements = new ArrayList<>();
         final List<BasicBlock> successors = new ArrayList<>();
         final List<BasicBlock> predecessors = new ArrayList<>();
