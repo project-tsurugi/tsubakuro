@@ -49,7 +49,7 @@ public abstract class Link implements ServerResource {
     /**
      * The close timeout in closeTimeUnit.
      */
-    protected AtomicLong closeTimeout = new AtomicLong(0L);
+    protected volatile long closeTimeout = 0;
 
     /**
      * The session ID assigned to this link.
@@ -185,7 +185,7 @@ public abstract class Link implements ServerResource {
      * @param t the timeout
      */
     public void setCloseTimeout(Timeout t) {
-        closeTimeout.set(t.value());
+        closeTimeout = t.value();
         closeTimeUnit = t.unit();
     }
 
@@ -258,7 +258,7 @@ public abstract class Link implements ServerResource {
 
     // to suppress spotbug error
     long value() {
-        return this.closeTimeout.longValue();
+        return this.closeTimeout;
     }
     TimeUnit unit() {
         return this.closeTimeUnit;

@@ -23,7 +23,6 @@ import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
@@ -366,7 +365,7 @@ public class BlobRelayStreaming implements Closeable {
 
         stub.get(request, new StreamObserver<Streaming.GetStreamingResponse>() {
             private Streaming.GetStreamingResponse.Metadata metadata = null;
-            private final AtomicLong receivedBytes = new AtomicLong(0L);
+            private volatile long receivedBytes = 0;
 
             @Override
             public void onNext(Streaming.GetStreamingResponse response) {
@@ -374,7 +373,7 @@ public class BlobRelayStreaming implements Closeable {
                     case CHUNK:
                         try {
                             var chunk = response.getChunk();
-                            receivedBytes.addAndGet(chunk.size());
+                            receivedBytes += chunk.size();
                             customInputStream.addData(chunk.toByteArray());
                         } catch (IOException e) {
                             // Handle the exception
@@ -412,8 +411,8 @@ public class BlobRelayStreaming implements Closeable {
                     customInputStream.setError(new IOException("Failed to retrieve blob data, as metadata is missing"));
                 } else {
                     if (metadata.getBlobSizeOptCase() == Streaming.GetStreamingResponse.Metadata.BlobSizeOptCase.BLOB_SIZE) {
-                        if (receivedBytes.longValue() != metadata.getBlobSize()) {
-                            customInputStream.setError(new IOException("Failed to retrieve blob data, as expected size " + metadata.getBlobSize() + " bytes does not match received size " + receivedBytes.longValue() + " bytes"));
+                        if (receivedBytes != metadata.getBlobSize()) {
+                            customInputStream.setError(new IOException("Failed to retrieve blob data, as expected size " + metadata.getBlobSize() + " bytes does not match received size " + receivedBytes + " bytes"));
                         }
                     }
                 }
@@ -465,7 +464,7 @@ public class BlobRelayStreaming implements Closeable {
 
         final class GetResponseObserver implements StreamObserver<Streaming.GetStreamingResponse> {
             private Streaming.GetStreamingResponse.Metadata metadata = null;
-            private final AtomicLong receivedBytes = new AtomicLong(0L);
+            private volatile long receivedBytes = 0;
 
             @Override
             public void onNext(Streaming.GetStreamingResponse response) {
@@ -473,7 +472,7 @@ public class BlobRelayStreaming implements Closeable {
                     case CHUNK:
                         try {
                             var chunk = response.getChunk();
-                            receivedBytes.addAndGet(chunk.size());
+                            receivedBytes += chunk.size();
                             outputStream.write(chunk.toByteArray());
                             outputStream.flush();
                         } catch (IOException e) {
@@ -532,8 +531,8 @@ public class BlobRelayStreaming implements Closeable {
                     setError(new IOException("Failed to retrieve blob data, as metadata is missing"));
                 } else {
                     if (metadata.getBlobSizeOptCase() == Streaming.GetStreamingResponse.Metadata.BlobSizeOptCase.BLOB_SIZE) {
-                        if (receivedBytes.longValue() != metadata.getBlobSize()) {
-                            setError(new IOException("Failed to retrieve blob data, as expected size " + metadata.getBlobSize() + " bytes does not match received size " + receivedBytes.longValue() + " bytes"));
+                        if (receivedBytes != metadata.getBlobSize()) {
+                            setError(new IOException("Failed to retrieve blob data, as expected size " + metadata.getBlobSize() + " bytes does not match received size " + receivedBytes + " bytes"));
                         }
                     }
                 }

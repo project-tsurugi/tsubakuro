@@ -218,7 +218,7 @@ public final class StreamLink extends Link {
     }
 
     private int closeTimeoutMillis() {
-        long closeTimeoutValue = closeTimeout.longValue();
+        long closeTimeoutValue = closeTimeout;
         if (closeTimeoutValue == 0) {
             return 0;
         }
