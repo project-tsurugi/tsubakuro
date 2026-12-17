@@ -2,27 +2,55 @@ plugins {
     id 'tsubakuro.java-base'
 }
 
+repositories {
+    mavenCentral()
+}
+
 def clientApiProjects = [
-    ":tsubakuro-common",
-    ":tsubakuro-session",
-    ":tsubakuro-connector"
+    ':tsubakuro-common',
+    ':tsubakuro-session',
+    ':tsubakuro-connector',
 ]
 
-tasks.register('clientApiJavadoc', Javadoc)
-tasks.named('clientApiJavadoc') {
-    source clientApiProjects.collect { project(it).sourceSets.main.allJava }
-    classpath = files(clientApiProjects.collect { project(it).sourceSets.main.compileClasspath })
-    destinationDir = file("${buildDir}/docs/javadoc-client-api")
-    title = "Tsubakuro Client API JavaDoc"
-    options.links "https://docs.oracle.com/en/java/javase/11/docs/api/"
+def allProjects = subprojects.collect { it.path }
+
+def mainJavaDirs = { List<String> paths ->
+    paths.collect { project(it).isolated.projectDirectory.dir('src/main/java') }
+        .findAll { it.asFile.isDirectory() }
 }
 
-tasks.register('allJavadoc', Javadoc)
-tasks.named('allJavadoc') {
-    source project.allprojects.collect { it.sourceSets.main.allJava }
-    classpath = files(project.allprojects.collect { it.sourceSets.main.compileClasspath })
-    destinationDir = file("${buildDir}/docs/javadoc-all")
-    title = "Tsubakuro All JavaDoc"
-    options.links "https://docs.oracle.com/en/java/javase/11/docs/api/"
+def javadocClasspathDeps = configurations.dependencyScope('javadocClasspathDeps')
+def javadocClasspath = configurations.resolvable('javadocClasspath') {
+    extendsFrom javadocClasspathDeps.get()
+    attributes {
+        attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage, Usage.JAVA_RUNTIME))
+        attribute(Category.CATEGORY_ATTRIBUTE, objects.named(Category, Category.LIBRARY))
+        attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, objects.named(LibraryElements, LibraryElements.JAR))
+        attribute(Bundling.BUNDLING_ATTRIBUTE, objects.named(Bundling, Bundling.EXTERNAL))
+    }
 }
 
+dependencies {
+    allProjects.each { add(javadocClasspathDeps.name, project(it)) }
+    add(javadocClasspathDeps.name, 'com.github.spotbugs:spotbugs-annotations:4.7.1')
+}
+
+tasks.withType(Javadoc).matching { it.name in ['clientApiJavadoc', 'allJavadoc'] }.configureEach {
+    classpath = javadocClasspath.get()
+    include '**/*.java'
+    exclude '**/proto/**'
+    options.addStringOption('Xdoclint', '-quiet')
+    options.links 'https://docs.oracle.com/en/java/javase/11/docs/api/'
+}
+
+tasks.register('clientApiJavadoc', Javadoc) {
+    source mainJavaDirs(clientApiProjects)
+    destinationDir = layout.buildDirectory.dir('docs/javadoc-client-api').get().asFile
+    title = 'Tsubakuro Client API JavaDoc'
+}
+
+tasks.register('allJavadoc', Javadoc) {
+    source mainJavaDirs(allProjects)
+    destinationDir = layout.buildDirectory.dir('docs/javadoc-all').get().asFile
+    title = 'Tsubakuro All JavaDoc'
+}
