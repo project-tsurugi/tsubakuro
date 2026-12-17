@@ -10,6 +10,9 @@ def clientApiProjects = [
     ':tsubakuro-common',
     ':tsubakuro-session',
     ':tsubakuro-connector',
+    ':tsubakuro-system',
+    ':tsubakuro-debug',
+    ':tsubakuro-explain',
 ]
 
 def allProjects = subprojects.collect { it.path }
