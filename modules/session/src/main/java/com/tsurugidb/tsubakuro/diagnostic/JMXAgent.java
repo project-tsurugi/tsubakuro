@@ -16,8 +16,6 @@
 package com.tsurugidb.tsubakuro.diagnostic;
 
 import java.lang.management.ManagementFactory;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicReference;
 
 import javax.management.InstanceAlreadyExistsException;
 import javax.management.MBeanRegistrationException;
@@ -32,19 +30,21 @@ import com.tsurugidb.tsubakuro.diagnostic.common.SessionInfo;
  * JMX Agent for Tsubakuro.
  */
 public final class JMXAgent {
-    private static MBeanServer mbs;
-    private static ObjectName name;
-    private static AtomicReference<SessionInfo> mbean = new AtomicReference<>();
+    // the MBean is created and registered when Holder is first used, which the JVM does only once (lazy holder idiom)
+    private static final class Holder {
+        static final SessionInfo MBEAN = setUp();
 
-    private static AtomicBoolean creating = new AtomicBoolean();
+        private Holder() {
+        }
+    }
 
-    private static void setUp() {
+    private static SessionInfo setUp() {
         try {
-            mbs = ManagementFactory.getPlatformMBeanServer();
-            name = new ObjectName("com.tsurugidb.tsubakuro.diagnostic.common:type=SessionInfo");
-            var mb = new SessionInfo();
-            mbs.registerMBean(mb, name);
-            mbean.set(mb);
+            MBeanServer mbs = ManagementFactory.getPlatformMBeanServer();
+            ObjectName name = new ObjectName("com.tsurugidb.tsubakuro.diagnostic.common:type=SessionInfo");
+            var mbean = new SessionInfo();
+            mbs.registerMBean(mbean, name);
+            return mbean;
         } catch (MalformedObjectNameException e) {
             e.printStackTrace();
         } catch (NotCompliantMBeanException e) {
@@ -54,19 +54,15 @@ public final class JMXAgent {
         } catch (InstanceAlreadyExistsException e) {
             e.printStackTrace();
         }
+        return null;
     }
 
     /**
      * Gets the SessionInfo MBean instance, initializing it if necessary.
-     * @return the SessionInfo MBean instance
+     * @return the SessionInfo MBean instance, or null if it could not be registered
      */
     public static SessionInfo sessionInfo() {
-        while (mbean.get() == null) {
-            if (!creating.getAndSet(true)) {
-                setUp();
-            }
-        }
-        return mbean.get();
+        return Holder.MBEAN;
     }
 
     private JMXAgent() {

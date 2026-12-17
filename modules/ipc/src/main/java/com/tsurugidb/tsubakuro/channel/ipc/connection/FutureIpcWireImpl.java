@@ -44,19 +44,19 @@ public class FutureIpcWireImpl implements FutureResponse<Wire> {
     private final AtomicBoolean gotton = new AtomicBoolean();
     private final AtomicReference<Wire> result = new AtomicReference<>();
     private final Lock lock = new ReentrantLock();
-    private final AtomicBoolean connectException = new AtomicBoolean();
-    private final AtomicBoolean closed = new AtomicBoolean(false);
+    private final boolean connectException;
+    private volatile boolean closed = false;
 
     FutureIpcWireImpl(IpcConnectorImpl connector, long id, @Nonnull ClientInformation clientInformation) {
         this.connector = connector;
         this.id = id;
         this.clientInformation = clientInformation;
-        this.connectException.set(false);
+        this.connectException = false;
     }
 
     FutureIpcWireImpl() {
         this.clientInformation = null;  // do not use when connectException occurs
-        this.connectException.set(true);
+        this.connectException = true;
     }
 
     private EndpointRequest.WireInformation wireInformation() {
@@ -76,7 +76,7 @@ public class FutureIpcWireImpl implements FutureResponse<Wire> {
 
     @Override
     public Wire get(long timeout, TimeUnit unit) throws TimeoutException, IOException, ServerException, InterruptedException {
-        if (connectException.get()) {
+        if (connectException) {
             throw new ConnectException("the server has declined the connection request");
         }
         boolean timeoutEnabled = unit != null && timeout > 0;
@@ -101,7 +101,7 @@ public class FutureIpcWireImpl implements FutureResponse<Wire> {
                             result.set(wireImpl);
                             return wireImpl;
                         } catch (TimeoutException | IOException | ServerException | InterruptedException e) {
-                            closed.set(true);
+                            closed = true;
                             try {
                                 if (futureSessionId != null) {
                                     futureSessionId.close();
@@ -128,7 +128,7 @@ public class FutureIpcWireImpl implements FutureResponse<Wire> {
             } else {
                 throw new TimeoutException("get() by another thread has not returned within the specified time (" + timeout + " " + unit + ")");
             }
-            if (closed.get()) {
+            if (closed) {
                 throw new IOException("FutureIpcWireImpl is already closed");
             }
         }
@@ -145,8 +145,9 @@ public class FutureIpcWireImpl implements FutureResponse<Wire> {
     @Override
     public void close() throws IOException, ServerException, InterruptedException {
         if (!gotton.getAndSet(true)) {
-            if (!closed.getAndSet(true)) {
-                if (!connectException.get() && result.get() == null) {
+            if (!closed) {
+                closed = true;
+                if (!connectException && result.get() == null) {
                     var wire = connector.getSessionWire(id);
                     wire.close();
                 }
