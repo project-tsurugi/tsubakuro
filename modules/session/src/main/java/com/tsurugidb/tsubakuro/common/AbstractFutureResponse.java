@@ -42,13 +42,11 @@ abstract class AbstractFutureResponse<V> implements FutureResponse<V> {
                 return result;
             }
             if (!doingGet.getAndSet(true)) {
-                getResult.set(getInternal());
-                lock.lock();
                 try {
-                    doingGet.set(false);
-                    condition.signalAll();
+                    getResult.set(getInternal());
                 } finally {
-                    lock.unlock();
+                    // even if getInternal() throws, so that the waiting threads do not wait forever
+                    finishGet();
                 }
             } else {
                 lock.lock();
@@ -73,13 +71,11 @@ abstract class AbstractFutureResponse<V> implements FutureResponse<V> {
                 return result;
             }
             if (!doingGet.getAndSet(true)) {
-                getResult.set(getInternal(timeout, unit));
-                lock.lock();
                 try {
-                    doingGet.getAndSet(false);
-                    condition.signalAll();
+                    getResult.set(getInternal(timeout, unit));
                 } finally {
-                    lock.unlock();
+                    // even if getInternal() throws, so that the waiting threads do not wait forever
+                    finishGet();
                 }
             } else {
                 lock.lock();
@@ -94,6 +90,16 @@ abstract class AbstractFutureResponse<V> implements FutureResponse<V> {
                     lock.unlock();
                 }
             }
+        }
+    }
+
+    private void finishGet() {
+        lock.lock();
+        try {
+            doingGet.set(false);
+            condition.signalAll();
+        } finally {
+            lock.unlock();
         }
     }
 

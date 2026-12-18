@@ -93,13 +93,14 @@ public abstract class Link implements ServerResource {
                 } catch (IOException | TimeoutException e) {
                     throw e;
                 } finally {
-                    useLink.set(false);
-                }
-                lock.lock();
-                try {
-                    response.signalAll();
-                } finally {
-                    lock.unlock();
+                    // even if doPull() throws, so that the waiting threads do not wait forever for this thread
+                    lock.lock();
+                    try {
+                        useLink.set(false);
+                        response.signalAll();
+                    } finally {
+                        lock.unlock();
+                    }
                 }
             } else {
                 lock.lock();

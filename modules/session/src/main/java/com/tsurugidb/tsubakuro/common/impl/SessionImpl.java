@@ -459,48 +459,78 @@ public class SessionImpl implements Session {
 
     class ShutdownCleanUp implements FutureResponse<Void>, Disposer.DelayedShutdown {
         private final ShutdownType type;
-        private FutureResponse<Void> future = null;
+        private volatile FutureResponse<Void> future = null;
         private final Lock lock = new ReentrantLock();
         private final Condition futureCondition = lock.newCondition();
-        private Exception exception = null;
+        private volatile Exception exception = null;
+
+        /**
+         * The exception thrown while sending the shutdown request, guarded by lock.
+         * Unlike exception, it is kept after it is thrown, so that later get() do not wait for the request.
+         */
+        private IOException sendFailure = null;
+
+        /**
+         * Whether a get() timed out before the shutdown request was sent, guarded by lock.
+         * Then no one may call get() again, so the request is sent without being counted in closed:
+         * otherwise closed never goes back to 0, and the Session is never closed.
+         */
+        private boolean abandoned = false;
+
+        /**
+         * Whether this has been counted in closed and has not been released by doClose(1) yet, guarded by lock.
+         */
+        private boolean counted = false;
 
         ShutdownCleanUp(ShutdownType type) {
             this.type = type;
         }
         @Override
         public void process() throws IOException {
-            while (true) {
-                int expected = closed.get();
-                if (expected == SESSION_CLOSED) {
-                    future = FutureResponse.returns(null);
-                    futureCondition.signalAll();
+            lock.lock();
+            try {
+                if (future != null) {
                     return;
                 }
-                if (future == null) {
-                    if (!closed.compareAndSet(expected, expected + 1)) {
-                        continue;
-                    }
-                    var shutdownMessageBuilder = CoreRequest.Shutdown.newBuilder();
-                    lock.lock();
-                    try {
-                        if (wire instanceof WireImpl) {
-                            ((WireImpl) wire).prepareForShutdown();
-                        }
-                        future = sendUrgent(
-                            SERVICE_ID,
-                                toDelimitedByteArray(newRequest()
-                                    .setShutdown(shutdownMessageBuilder.setType(type.type()))
-                                    .build()),
-                            new ShutdownProcessor().asResponseProcessor());
+                if (sendFailure != null) {
+                    throw sendFailure;
+                }
+                while (true) {
+                    int expected = closed.get();
+                    if (expected == SESSION_CLOSED) {
+                        future = FutureResponse.returns(null);
                         futureCondition.signalAll();
-                    } catch (IOException ex) {
-                        addSuppressed(ex);
-                        throw ex;
-                    } finally {
-                        lock.unlock();
+                        return;
+                    }
+                    if (abandoned || closed.compareAndSet(expected, expected + 1)) {
+                        break;
                     }
                 }
-                return;
+                counted = !abandoned;
+                try {
+                    if (wire instanceof WireImpl) {
+                        ((WireImpl) wire).prepareForShutdown();
+                    }
+                    future = sendUrgent(
+                        SERVICE_ID,
+                            toDelimitedByteArray(newRequest()
+                                .setShutdown(CoreRequest.Shutdown.newBuilder().setType(type.type()))
+                                .build()),
+                        new ShutdownProcessor().asResponseProcessor());
+                } catch (IOException | RuntimeException ex) {
+                    // no request is in flight, so the Session can be closed
+                    if (counted) {
+                        counted = false;
+                        closed.decrementAndGet();  // cannot be SESSION_CLOSED, as this has been counted in it
+                    }
+                    sendFailure = (ex instanceof IOException) ? (IOException) ex : new IOException(ex);
+                    throw ex;
+                } finally {
+                    // wake up the waiting threads even if the request could not be sent
+                    futureCondition.signalAll();
+                }
+            } finally {
+                lock.unlock();
             }
         }
 
@@ -515,32 +545,62 @@ public class SessionImpl implements Session {
         @Override
         public Void get(long timeout, TimeUnit unit) throws IOException, ServerException, InterruptedException, TimeoutException {
             throwException();  // return if exception is null, otherwise throw it
+            // as with the other FutureResponses, timeout 0 (or no unit) means that no timeout is applied
+            boolean timed = (timeout != 0 && unit != null);
+            long remaining = timed ? unit.toNanos(timeout) : 0;
+            long deadline = System.nanoTime() + remaining;
+            FutureResponse<Void> sent;
             lock.lock();
             try {
                 while (future == null) {
+                    if (sendFailure != null) {
+                        throw sendFailure;
+                    }
                     try {
-                        futureCondition.await();
+                        if (timed) {
+                            if (remaining <= 0) {
+                                abandoned = true;
+                                throw new TimeoutException("shutdown request has not been sent within the specified time (" + timeout + " " + unit + ")");
+                            }
+                            remaining = futureCondition.awaitNanos(remaining);
+                        } else {
+                            futureCondition.await();
+                        }
                     } catch (InterruptedException e) {
                         Thread.currentThread().interrupt();
                         throw e;
                     }
                 }
+                sent = future;
             } finally {
                 lock.unlock();
             }
             try {
-                if (timeout == 0 && unit == null) {
-                    future.get();
+                if (timed) {
+                    // the time spent waiting for the future is included in the timeout;
+                    // at least 1 ns, as 0 would mean no timeout
+                    sent.get(Math.max(1, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
                 } else {
-                    future.get(timeout, unit);
+                    sent.get();
                 }
             } catch (IOException | ServerException | InterruptedException | TimeoutException ex) {
                 addSuppressed(ex);
             }
+            boolean release;
+            lock.lock();
             try {
-                doClose(1);
-            } catch (IOException | ServerException | InterruptedException ex) {
-                addSuppressed(ex);
+                // release only once, even if get() is called more than once
+                release = counted;
+                counted = false;
+            } finally {
+                lock.unlock();
+            }
+            if (release) {
+                try {
+                    doClose(1);
+                } catch (IOException | ServerException | InterruptedException ex) {
+                    addSuppressed(ex);
+                }
             }
             throwException();
             return null;
@@ -554,9 +614,7 @@ public class SessionImpl implements Session {
         }
         @Override
         public void close() throws IOException, ServerException, InterruptedException {
-            if (future == null) {
-                process();
-            }
+            process();  // does nothing if the request has already been sent
             future.close();
         }
 
