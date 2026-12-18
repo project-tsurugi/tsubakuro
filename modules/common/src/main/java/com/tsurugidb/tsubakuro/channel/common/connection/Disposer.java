@@ -175,6 +175,8 @@ public class Disposer extends Thread {
                 } catch (ServerException | IOException | InterruptedException e) {
                     // should not occur
                     exception = addSuppressed(exception, e);
+                } catch (RuntimeException e) {
+                    exception = addSuppressed(exception, unexpected(e));
                 } finally {
                     futureResponseQueue.poll();
                     if (doAdd) {
@@ -194,6 +196,8 @@ public class Disposer extends Thread {
                     }
                 } catch (ServerException | IOException | InterruptedException e) {
                     exception = addSuppressed(exception, e);
+                } catch (RuntimeException e) {
+                    exception = addSuppressed(exception, unexpected(e));
                 } finally {
                     serverResourceQueue.poll();
                     if (doAdd) {
@@ -234,6 +238,8 @@ public class Disposer extends Thread {
                         shutdownQueue.poll().process();
                     } catch (IOException e) {
                         exception = addSuppressed(exception, e);
+                    } catch (RuntimeException e) {
+                        exception = addSuppressed(exception, unexpected(e));
                     }
                 }
 
@@ -265,6 +271,8 @@ public class Disposer extends Thread {
                     sessionClose.get().delayedClose();
                 } catch (ServerException | IOException | InterruptedException e) {
                     exception = addSuppressed(exception, e);
+                } catch (RuntimeException e) {
+                    exception = addSuppressed(exception, unexpected(e));
                 }
                 break;
             }
@@ -279,6 +287,19 @@ public class Disposer extends Thread {
                 throw new UncheckedIOException(new IOException(exception));
             }
         }
+    }
+
+    /**
+     * Logs an unexpected exception thrown while processing an element.
+     * The Disposer goes on to process the remaining elements, instead of letting the exception terminate
+     * this thread: otherwise the remaining elements, including the session close, would never be processed,
+     * and the threads waiting for them would wait forever.
+     * @param e the unexpected exception
+     * @return e
+     */
+    private static RuntimeException unexpected(RuntimeException e) {
+        LOG.error("unexpected exception occurred in Disposer, continue processing", e);
+        return e;
     }
 
     private Exception addSuppressed(Exception exception, Exception e) {

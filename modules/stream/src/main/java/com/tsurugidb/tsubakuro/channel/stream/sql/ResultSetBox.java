@@ -94,7 +94,8 @@ public class ResultSetBox {
             } else {
                 map.put(name, slot);
             }
-            availableCondition.signal();
+            // each thread waiting in register() waits for its own name, so wake up all of them
+            availableCondition.signalAll();
         } finally {
             lock.unlock();
         }
