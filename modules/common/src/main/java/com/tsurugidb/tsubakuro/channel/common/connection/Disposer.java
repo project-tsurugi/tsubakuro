@@ -68,6 +68,11 @@ public class Disposer extends Thread {
 
     private final AtomicReference<DelayedClose> sessionClose = new AtomicReference<>();
 
+    /**
+     * Whether the session close or shutdown has been requested.
+     */
+    private volatile boolean sessionEndRequested = false;
+
     private final Lock globalLock = new ReentrantLock();
 
     private static final class AtomicStatus extends ReentrantLock {
@@ -160,7 +165,14 @@ public class Disposer extends Thread {
                 try {
                     var obj = futureResponse.cleanUp();
                     if (obj instanceof ServerResource) {
-                        ((ServerResource) obj).close();
+                        try {
+                            ((ServerResource) obj).close();
+                        } catch (ServerException e) {
+                            // The result of the request has been abandoned, as the FutureResponse was closed without get().
+                            // Thus the error of the request is of no use, e.g., SQL-02025 of the query
+                            // whose transaction was terminated in the meantime.
+                            LOG.debug("error occurred while closing the result of the request closed without get()", e); //$NON-NLS-1$
+                        }
                     }
                 } catch (ChannelResponse.AlreadyCanceledException | ForegroundFutureResponse.AlreadyClosedException | SessionAlreadyClosedException e) {
                     // Server resource has not created at the server side, or session is already closed
@@ -183,7 +195,9 @@ public class Disposer extends Thread {
                         futureResponseQueue.add(futureResponse);
                     }
                 }
-                continue;
+                // Go on to a serverResource, instead of the next futureResponse, so that futureResponses and serverResources
+                // are processed one by one alternately. Otherwise, a futureResponse whose response does not arrive would
+                // keep the serverResources from being processed (tsurugi-issues#1718).
             }
 
             var serverResource = serverResourceQueue.peek();
@@ -370,6 +384,7 @@ public class Disposer extends Thread {
             if (currentStatus == Status.HANDLE_SESSION_CLOSE) {
                 throw new AssertionError("Disposer status: " + currentStatus.asString());
             }
+            markSessionEndRequested();
             shutdownQueue.add(cleanUp);
             if (currentStatus == Status.INACTIVE) {
                 status.set(Status.HANDLE_ASYNC_CLOSE);
@@ -398,7 +413,9 @@ public class Disposer extends Thread {
             var currentStatus = status.get();
             if (currentStatus == Status.HANDLE_SESSION_CLOSE) {
                 throw new AssertionError("Session close is already scheduled");
-            } else if (currentStatus == Status.HANDLE_ASYNC_CLOSE || currentStatus == Status.HANDLE_SESSION_SHUTDOWN) {  // the same as `if daemon is running`
+            }
+            markSessionEndRequested();
+            if (currentStatus == Status.HANDLE_ASYNC_CLOSE || currentStatus == Status.HANDLE_SESSION_SHUTDOWN) {  // the same as `if daemon is running`
                 sessionClose.set(cleanUp);
                 status.entryCondition().signalAll();
                 return;
@@ -408,6 +425,18 @@ public class Disposer extends Thread {
             status.unlock();
         }
         cleanUp.delayedClose();  // execute outside the lock
+    }
+
+    private void markSessionEndRequested() {  // must be called with status locked
+        sessionEndRequested = true;
+    }
+
+    /**
+     * Returns whether the session close or shutdown has been requested.
+     * @return true if the session close or shutdown has been requested
+     */
+    boolean isSessionEndRequested() {
+        return sessionEndRequested;
     }
 
     /**
