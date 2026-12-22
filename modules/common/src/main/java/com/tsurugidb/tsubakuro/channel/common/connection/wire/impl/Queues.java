@@ -40,10 +40,15 @@ class Queues {
         slotQueue.add(slotEntry);
         if (requestQueue.peek() != null) {  // usually false
             synchronized (this) {
-                if (requestQueue.peek() != null) {  // check again in synchronized block
+                // Skip the requests canceled before being sent, until one is sent.
+                // Otherwise the requests after them were not sent, if no other slot was returned (tsurugi-issues#1720).
+                while (requestQueue.peek() != null) {  // check again in synchronized block
                     var slotEntryAfter = slotQueue.poll();
-                    if (slotEntryAfter != null) {
-                        pairAnnihilation(slotEntryAfter, requestQueue.poll());
+                    if (slotEntryAfter == null) {
+                        break;
+                    }
+                    if (pairAnnihilation(slotEntryAfter, requestQueue.poll())) {
+                        break;
                     }
                 }
             }
