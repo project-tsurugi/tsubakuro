@@ -16,6 +16,7 @@
 package com.tsurugidb.tsubakuro.channel.common.connection;
 
 import java.io.IOException;
+import java.text.MessageFormat;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -83,9 +84,27 @@ public class ForegroundFutureResponse<V> implements FutureResponse<V> {  // FIXM
 
     private final AtomicBoolean gotton = new AtomicBoolean();
 
+    /**
+     * Whether get(timeout, unit) has timed out before the response was processed.
+     * Then close() must dispose of the server resource, as the caller will not receive it.
+     */
+    private final AtomicBoolean getTimedOut = new AtomicBoolean();
+
     private Timeout closeTimeout = null;
 
     private final Disposer disposer;
+
+    /**
+     * The time to wait for the response in each cleanUp() call.
+     * The Disposer calls cleanUp() again if the response has not arrived within this time.
+     */
+    private static final long CLEAN_UP_WAIT_MILLIS = 1;
+
+    /**
+     * When cleanUp() started to wait for the response, by System.nanoTime(), or null if not started.
+     * Used for the close timeout. Accessed only by the Disposer thread.
+     */
+    private Long cleanUpStartedAt = null;
 
     /**
      * Creates a new instance.
@@ -131,7 +150,12 @@ public class ForegroundFutureResponse<V> implements FutureResponse<V> {  // FIXM
         if (mapped != null) {
             return mapped;
         }
-        return processResult(getInternal(timeout, unit), new Timeout(timeout, unit, Timeout.Policy.ERROR));
+        try {
+            return processResult(getInternal(timeout, unit), new Timeout(timeout, unit, Timeout.Policy.ERROR));
+        } catch (ResponseTimeoutException e) {
+            getTimedOut.set(true);
+            throw e;
+        }
     }
 
     private Owner<Response> getInternal() throws InterruptedException, IOException, ServerException {
@@ -209,12 +233,20 @@ public class ForegroundFutureResponse<V> implements FutureResponse<V> {  // FIXM
         }
 
         Exception exception = null;
-        if (!gotton.getAndSet(true)) {
+        boolean neverGotten = !gotton.getAndSet(true);
+        // get(timeout, unit) has timed out, and the response has not been received by any later get()
+        boolean timedOut = !neverGotten && getTimedOut.get() && result.get() == null;
+        if (neverGotten || timedOut) {
             try {
-                if (closeTimeout != null) {
-                    delegate.get(closeTimeout.value(), closeTimeout.unit()).cancel();
-                } else {
-                    delegate.get().cancel();
+                // The request is not canceled if get(timeout, unit) has timed out:
+                // the Disposer receives its response and disposes of the server resource.
+                // A canceled begin of LTX or RTX can be left in the server (tsurugi-issues#1719).
+                if (neverGotten) {
+                    if (closeTimeout != null) {
+                        delegate.get(closeTimeout.value(), closeTimeout.unit()).cancel();
+                    } else {
+                        delegate.get().cancel();
+                    }
                 }
             } catch (ServerException | IOException | InterruptedException | TimeoutException e) {
                 exception = e;
@@ -270,8 +302,61 @@ public class ForegroundFutureResponse<V> implements FutureResponse<V> {  // FIXM
                     return processResult(Owner.of(response), Timeout.DISABLED);
                 }
             }
+            // The request has been sent and its response has not been received yet.
+            // Receive it here, as no one else may: the server resource is created even if no one receives it,
+            // and is left in the server until the session ends (tsurugi-issues#1718).
+            if (waitForResponseInCleanUp(response)) {
+                synchronized (this) {
+                    if (response.isMainResponseReady()) {
+                        return processResult(Owner.of(response), Timeout.DISABLED);
+                    }
+                }
+            }
         }
         throw new AlreadyClosedException();
+    }
+
+    /**
+     * Waits for the response for a short time, for cleanUp().
+     * While the session is alive, waits without time limit, or within the close timeout if it is set.
+     * Once the session close or shutdown is requested, gives up at once, whether the close timeout is set or not:
+     * no one gets the result any more, and the server disposes of the resource when the session ends.
+     * @param response the response
+     * @return true if the response has arrived, false if the response is an error,
+     *     which means no server resource has been created, if the link has been lost,
+     *     or if the session close or shutdown has been requested
+     * @throws TimeoutException if the response has not arrived yet, then the Disposer calls cleanUp() again
+     * @throws IOException if the response has not arrived within the close timeout while the session is alive
+     * @throws InterruptedException if interrupted while waiting for the response
+     */
+    private boolean waitForResponseInCleanUp(Response response) throws TimeoutException, IOException, InterruptedException {
+        if (disposer == null || disposer.isSessionEndRequested()) {
+            LOG.debug("give up waiting for reply to dispose of its result, as the session close or shutdown is requested"); //$NON-NLS-1$
+            return false;
+        }
+        long now = System.nanoTime();
+        if (cleanUpStartedAt == null) {
+            cleanUpStartedAt = now;
+        }
+        if (closeTimeout != null) {
+            long limitNanos = closeTimeout.unit().toNanos(closeTimeout.value());
+            if (now - cleanUpStartedAt > limitNanos) {
+                throw new IOException(MessageFormat.format(
+                    "server does not reply the request within the close timeout ({0} ms)"
+                    + " and give up waiting for reply to dispose of its result",
+                    TimeUnit.NANOSECONDS.toMillis(limitNanos)));
+            }
+        }
+        try {
+            response.waitForMainResponse(CLEAN_UP_WAIT_MILLIS, TimeUnit.MILLISECONDS);
+            return true;
+        } catch (ResponseTimeoutException e) {
+            throw new TimeoutException(e.getMessage());
+        } catch (IOException | ServerException e) {
+            // waitForMainResponse() takes the error out of the response
+            LOG.trace("no server resource to dispose of, as the response is an error", e); //$NON-NLS-1$
+            return false;
+        }
     }
 
     static class AlreadyClosedException extends IOException {
